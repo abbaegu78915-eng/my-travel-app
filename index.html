@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>我們的旅遊足跡(雲端同步版)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght=400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #f8f9fa;
+            --card-bg: #ffffff;
+            --primary-color: #4361ee;
+            --text-main: #212529;
+            --text-muted: #6c757d;
+            --danger-color: #db3a34;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Noto Sans TC', sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { background-color: var(--bg-color); color: var(--text-main); overflow-x: hidden; }
+        header { background-color: var(--card-bg); padding: 20px 16px; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 10px rgba(0,0,0,0.05); display: flex; align-items: center; justify-content: space-between; }
+        h1 { font-size: 1.3rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+        .back-btn { background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 4px; color: var(--primary-color); font-size: 1rem; font-weight: 500; }
+        .page { display: none; padding: 20px 16px; }
+        .page.active { display: block; }
+        
+        .grid-container { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 10px; }
+        .trip-box { background-color: var(--card-bg); aspect-ratio: 1 / 1; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 12px rgba(0,0,0,0.03); cursor: pointer; transition: transform 0.2s; position: relative; }
+        .trip-box:active { transform: scale(0.95); }
+        .trip-icon { width: 40px; height: 40px; background-color: #e8f1ff; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--primary-color); }
+        .trip-info h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .trip-info p { font-size: 0.8rem; color: var(--text-muted); }
+        .delete-trip-btn { position: absolute; right: 12px; top: 16px; background: none; border: none; color: #ced4da; padding: 4px; }
+        
+        .day-container { display: flex; align-items: center; gap: 8px; margin-top: 12px; width: 100%; }
+        .day-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; flex: 1; }
+        .day-tab-wrapper { display: flex; align-items: center; background-color: #e9ecef; border-radius: 20px; padding-right: 6px; }
+        .day-tab-wrapper.active { background-color: var(--primary-color); color: white; }
+        .day-tab { padding: 8px 8px 8px 16px; background: none; font-size: 0.9rem; font-weight: 500; white-space: nowrap; border: none; cursor: pointer; color: inherit; }
+        .edit-day-icon { font-size: 14px !important; cursor: pointer; padding: 4px; opacity: 0.6; }
+        .add-day-btn { background-color: #e9ecef; border: none; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+        
+        .timeline { position: relative; margin-top: 20px; }
+        .timeline::before { content: ''; position: absolute; left: 31px; top: 10px; bottom: 10px; width: 2px; background-color: #dee2e6; }
+        .event-card { display: flex; gap: 16px; margin-bottom: 20px; position: relative; cursor: pointer; }
+        .event-time { font-size: 0.9rem; font-weight: 700; color: var(--primary-color); width: 45px; text-align: right; padding-top: 12px; }
+        .event-dot { width: 12px; height: 12px; background-color: #dee2e6; border-radius: 50%; margin-top: 16px; z-index: 1; border: 2px solid var(--bg-color); }
+        .event-card.active .event-dot { background-color: var(--primary-color); box-shadow: 0 0 0 4px rgba(67, 97, 238, 0.2); }
+        .event-content { background-color: var(--card-bg); flex: 1; padding: 14px 16px; border-radius: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.02); position: relative; }
+        .event-title { font-size: 1.05rem; font-weight: 500; margin-bottom: 4px; }
+        .event-note { font-size: 0.85rem; color: var(--text-muted); display: flex; align-items: center; gap: 4px; }
+        .edit-hint-icon { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: #ced4da; font-size: 18px; }
+
+        .fab { position: fixed; bottom: 24px; right: 24px; width: 56px; height: 56px; background-color: var(--primary-color); color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(67, 97, 238, 0.3); border: none; z-index: 1000; }
+        .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.5); display: none; align-items: flex-end; z-index: 2000; }
+        .modal-content { background-color: var(--card-bg); width: 100%; border-top-left-radius: 20px; border-top-right-radius: 20px; padding: 24px 20px; animation: slideUp 0.2s ease-out; }
+        @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; font-size: 0.85rem; color: var(--text-muted); margin-bottom: 6px; }
+        .form-group input { width: 100%; padding: 12px; border: 1px solid #dee2e6; border-radius: 8px; font-size: 1rem; outline: none; }
+        .btn-group { display: flex; gap: 12px; margin-top: 24px; }
+        .btn { flex: 1; padding: 12px; border-radius: 8px; font-size: 1rem; font-weight: 500; border: none; cursor: pointer; }
+        .btn-cancel { background-color: #e9ecef; color: var(--text-main); }
+        .btn-submit { background-color: var(--primary-color); color: white; }
+        .btn-danger { background-color: #ffe3e3; color: var(--danger-color); }
+        
+        .loading-screen { position: fixed; top:0; left:0; width:100%; height:100%; background: #ffffff; display: flex; flex-direction:column; align-items:center; justify-content:center; z-index: 9999; }
+    </style>
+</head>
+<body>
+
+    <div class="loading-screen" id="loadingScreen">
+        <span class="material-icons" style="font-size: 48px; color: var(--primary-color); animation: spin 1s linear infinite;">sync</span>
+        <p style="margin-top: 12px; color: var(--text-muted);">雲端資料同步中...</p>
+    </div>
+    <style>@keyframes spin { from {transform:rotate(0deg);} to {transform:rotate(360deg);} }</style>
+
+    <header>
+        <h1 id="headerTitle"><span class="material-icons" style="color:var(--primary-color)">cloud</span>群組雲端行程表</h1>
+        <div id="headerAction"></div>
+    </header>
+
+    <div id="mainPage" class="page active">
+        <div class="grid-container" id="gridContainer"></div>
+    </div>
+
+    <div id="detailPage" class="page">
+        <div class="day-container">
+            <div class="day-tabs" id="dayTabs"></div>
+            <button class="add-day-btn" onclick="addNewDay()"><span class="material-icons" style="font-size:20px;">add</span></button>
+        </div>
+        <div class="timeline" id="timelineContainer"></div>
+    </div>
+
+    <button class="fab" id="globalFab" onclick="handleFabClick()">
+        <span class="material-icons">add</span>
+    </button>
+
+    <div class="modal" id="customModal">
+        <div class="modal-content" id="modalContentInner"></div>
+    </div>
+
+    <script>
+        // ==========================================================
+        // 已自動幫你填入你截圖畫面中的 Firebase 雲端金鑰！
+        // ==========================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyCG9NuXn4JoOXpbxMO_w8Rpnr0AW8-hyHs",
+            authDomain: "my-travel-app-5f2d7.firebaseapp.com",
+            projectId: "my-travel-app-5f2d7",
+            storageBucket: "my-travel-app-5f2d7.appspot.com",
+            messagingSenderId: "371844472969",
+            appId: "1:371844472969:web:ece59c01a5e64cda1ae658",
+            measurementId: "G-FCE33D5LEX"
+        };
+        // ==========================================================
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const tripDocRef = db.collection("travel").doc("live_data");
+
+        let allTrips = {};
+        let activeTripId = null;
+        let currentDay = 1;
+        let currentPage = "main";
+        let editingEventIndex = null;
+
+        tripDocRef.onSnapshot((doc) => {
+            document.getElementById('loadingScreen').style.display = 'none';
+            if (doc.exists) {
+                allTrips = doc.data().trips || {};
+            } else {
+                allTrips = {};
+                tripDocRef.set({ trips: {} });
+            }
+            if (currentPage === "main") {
+                renderMainGrid();
+            } else {
+                if (allTrips[activeTripId]) {
+                    renderDayTabs();
+                    renderTimeline();
+                } else {
+                    goBackToMain();
+                }
+            }
+        });
+
+        function saveToCloud() {
+            tripDocRef.set({ trips: allTrips });
+        }
+
+        function renderMainGrid() {
+            const container = document.getElementById('gridContainer');
+            container.innerHTML = '';
+            const keys = Object.keys(allTrips);
+            
+            if(keys.length === 0) {
+                container.innerHTML = `<p style="grid-column: span 2; text-align:center; color:var(--text-muted); margin-top:40px;">雲端目前沒有行程，點右下角開啟第一個旅程！</p>`;
+                return;
+            }
+
+            keys.forEach(id => {
+                const trip = allTrips[id];
+                const box = document.createElement('div');
+                box.className = 'trip-box';
+                box.onclick = (e) => {
+                    if(e.target.closest('.delete-trip-btn')) return;
+                    openTripDetail(id);
+                };
+                
+                box.innerHTML = `
+                    <button class="delete-trip-btn" title="刪除整個行程"><span class="material-icons" style="font-size:18px;">delete</span></button>
+                    <div class="trip-icon"><span class="material-icons">groups</span></div>
+                    <div class="trip-info">
+                        <h3>${trip.title}</h3>
+                        <p>${trip.daysCount} 天的行程</p>
+                    </div>
+                `;
+                
+                box.querySelector('.delete-trip-btn').onclick = () => deleteWholeTrip(id);
+                container.appendChild(box);
+            });
+        }
+
+        function deleteWholeTrip(id) {
+            if(confirm(`確定要刪除「${allTrips[id].title}」嗎？所有人的手機也會同步刪除喔！`)) {
+                delete allTrips[id];
+                saveToCloud();
+            }
+        }
+
+        function openTripDetail(id) {
+            currentPage = "detail";
+            activeTripId = id;
+            currentDay = 1;
+            document.getElementById('headerTitle').innerHTML = `<span class="material-icons" style="color:var(--primary-color)">flight_takeoff</span> ${allTrips[id].title}`;
+            document.getElementById('headerAction').innerHTML = `<button class="back-btn" onclick="goBackToMain()"><span class="material-icons">arrow_back</span>回主頁</button>`;
+            document.getElementById('mainPage').classList.remove('active');
+            document.getElementById('detailPage').classList.add('active');
+            renderDayTabs();
+            renderTimeline();
+        }
+
+        function goBackToMain() {
+            currentPage = "main";
+            document.getElementById('headerTitle').innerHTML = `<span class="material-icons" style="color:var(--primary-color)">cloud</span>群組雲端行程表`;
+            document.getElementById('headerAction').innerHTML = '';
+            document.getElementById('detailPage').classList.remove('active');
+            document.getElementById('mainPage').classList.add('active');
+            renderMainGrid();
+        }
+
+        function renderDayTabs() {
+            const tabsContainer = document.getElementById('dayTabs');
+            tabsContainer.innerHTML = '';
+            const trip = allTrips[activeTripId];
+            if (!trip || !trip.days) return;
+            
+            for (let i = 1; i <= trip.daysCount; i++) {
+                if(!trip.days[i]) trip.days[i] = { name: `Day ${i}`, events: [] };
+                const wrapper = document.createElement('div');
+                wrapper.className = `day-tab-wrapper ${i === currentDay ? 'active' : ''}`;
+                wrapper.innerHTML = `
+                    <button class="day-tab">${trip.days[i].name}</button>
+                    <span class="material-icons edit-day-icon">edit</span>
+                `;
+                wrapper.querySelector('.day-tab').onclick = () => { currentDay = i; renderDayTabs(); renderTimeline(); };
+                wrapper.querySelector('.edit-day-icon').onclick = () => editDayName(i);
+                tabsContainer.appendChild(wrapper);
+            }
+        }
+
+        function editDayName(dayIndex) {
+            const trip = allTrips[activeTripId];
+            const newName = prompt("請輸入這天的新名稱：", trip.days[dayIndex].name);
+            if (newName && newName.trim() !== "") {
+                trip.days[dayIndex].name = newName.trim();
+                saveToCloud();
+            }
+        }
+
+        function addNewDay() {
+            const trip = allTrips[activeTripId];
+            trip.daysCount++;
+            if(!trip.days) trip.days = {};
+            trip.days[trip.daysCount] = { name: `Day ${trip.daysCount}`, events: [] };
+            currentDay = trip.daysCount;
+            saveToCloud();
+        }
+
+        function renderTimeline() {
+            const container = document.getElementById('timelineContainer');
+            container.innerHTML = '';
+            const trip = allTrips[activeTripId];
+            if (!trip || !trip.days || !trip.days[currentDay]) return;
+
+            const events = trip.days[currentDay].events.sort((a,b) => a.time.localeCompare(b.time));
+
+            if(events.length === 0) {
+                container.innerHTML = `<p style="text-align:center; color:var(--text-muted); margin-top:40px;">這天還沒有行程，點右下角加號新增！</p>`;
+                return;
+            }
+
+            events.forEach((event, index) => {
+                const card = document.createElement('div');
+                card.className = `event-card ${index === 0 ? 'active' : ''}`;
+                card.onclick = () => openEditEventModal(index);
+                card.innerHTML = `
+                    <div class="event-time">${event.time}</div>
+                    <div class="event-dot"></div>
+                    <div class="event-content">
+                        <div class="event-title">${event.title}</div>
+                        ${event.note ? `<div class="event-note"><span class="material-icons" style="font-size:14px;">info</span>${event.note}</div>` : ''}
+                        <span class="material-icons edit-hint-icon">chevron_right</span>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function openEditEventModal(index) {
+            editingEventIndex = index;
+            const event = allTrips[activeTripId].days[currentDay].events[index];
+            const inner = document.getElementById('modalContentInner');
+            inner.innerHTML = `
+                <h3 style="margin-bottom: 16px; color: var(--primary-color);">修改群組行程</h3>
+                <div class="form-group">
+                    <label>時間</label>
+                    <input type="time" id="editEventTime" value="${event.time}">
+                </div>
+                <div class="form-group">
+                    <label>要幹嘛</label>
+                    <input type="text" id="editEventTitle" value="${event.title}">
+                </div>
+                <div class="form-group">
+                    <label>備忘錄</label>
+                    <input type="text" id="editEventNote" value="${event.note || ''}">
+                </div>
+                <div class="btn-group">
+                    <button class="btn btn-danger" onclick="deleteEventDirectly()">刪除此行程</button>
+                    <button class="btn btn-cancel" onclick="closeModal()">取消</button>
+                    <button class="btn btn-submit" onclick="saveEventUpdate()">儲存修改</button>
+                </div>
+            `;
+            document.getElementById('customModal').style.display = 'flex';
+        }
+
+        function saveEventUpdate() {
+            const time = document.getElementById('editEventTime').value;
+            const title = document.getElementById('editEventTitle').value.trim();
+            const note = document.getElementById('editEventNote').value.trim();
+            if(!title) return alert("請輸入項目名稱！");
+
+            allTrips[activeTripId].days[currentDay].events[editingEventIndex] = { time, title, note };
+            saveToCloud();
+            closeModal();
+        }
+
+        function deleteEventDirectly() {
+            if(confirm("確定要刪除嗎？")) {
+                allTrips[activeTripId].days[currentDay].events.splice(editingEventIndex, 1);
+                saveToCloud();
+                closeModal();
+            }
+        }
+
+        function handleFabClick() {
+            editingEventIndex = null;
+            const inner = document.getElementById('modalContentInner');
+            if (currentPage === "main") {
+                inner.innerHTML = `
+                    <h3 style="margin-bottom: 16px;">開啟新的群組旅程</h3>
+                    <div class="form-group">
+                        <label>旅遊主題名稱</label>
+                        <input type="text" id="newTripTitle" placeholder="例如：東京 5日遊">
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn btn-cancel" onclick="closeModal()">取消</button>
+                        <button class="btn btn-submit" onclick="createNewTrip()">建立行程方格</button>
+                    </div>
+                `;
+            } else {
+                inner.innerHTML = `
+                    <h3 style="margin-bottom: 16px;">新增群組行程項目</h3>
+                    <div class="form-group">
+                        <label>時間</label>
+                        <input type="time" id="eventTime" value="09:00">
+                    </div>
+                    <div class="form-group">
+                        <label>要幹嘛</label>
+                        <input type="text" id="eventTitle" placeholder="例如：景點拍照、午餐">
+                    </div>
+                    <div class="form-group">
+                        <label>備忘錄 (選填)</label>
+                        <input type="text" id="eventNote" placeholder="例如：記得提前買票">
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn btn-cancel" onclick="closeModal()">取消</button>
+                        <button class="btn btn-submit" onclick="addEvent()">加入時間軸</button>
+                    </div>
+                `;
+            }
+            document.getElementById('customModal').style.display = 'flex';
+        }
+
+        function closeModal() { document.getElementById('customModal').style.display = 'none'; }
+
+        function createNewTrip() {
+            const title = document.getElementById('newTripTitle').value.trim();
+            if(!title) return alert("請輸入旅程名稱！");
+            const newId = "trip_" + Date.now();
+            allTrips[newId] = {
+                title: title,
+                daysCount: 1,
+                days: { 1: { name: "Day 1", events: [] } }
+            };
+            saveToCloud();
+            closeModal();
+        }
+
+        function addEvent() {
+            const time = document.getElementById('eventTime').value;
+            const title = document.getElementById('eventTitle').value.trim();
+            const note = document.getElementById('eventNote').value.trim();
+            if(!title) return alert("請輸入行程要做什麼！");
+
+            if(!allTrips[activeTripId].days[currentDay].events) allTrips[activeTripId].days[currentDay].events = [];
+            allTrips[activeTripId].days[currentDay].events.push({ time, title, note });
+            saveToCloud();
+            closeModal();
+        }
+    </script>
+</body>
+</html>
